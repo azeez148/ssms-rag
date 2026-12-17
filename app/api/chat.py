@@ -2,14 +2,16 @@ import logging
 from dataclasses import asdict
 from pathlib import Path
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 from app.actions.pending import pending_actions
 from app.actions.registry import get_action_handler
+from app.agentic.llm_agent import LLMAgentService, LLMUnavailableError
 from app.agentic.service import AgenticRAGService
 from app.core.config import get_settings
 from app.core.database import SessionLocal
 from app.embeddings.factory import get_embedding_provider
+from app.generation.base import ToolCallingNotSupportedError
 from app.generation.citations import extract_cited_indices
 from app.generation.factory import get_llm_provider, resolve_llm_identity
 from app.generation.query_rewriter import QueryRewriter
@@ -65,6 +67,25 @@ def get_agentic_rag_service() -> AgenticRAGService:
         embedding_model_name=settings.embedding_model,
         llm_provider_name=resolve_llm_identity(settings)[0],
         llm_model_name=resolve_llm_identity(settings)[1],
+        reranker_model_name=settings.reranker_model,
+    )
+
+
+def get_llm_agent_service() -> LLMAgentService:
+    settings = get_settings()
+    provider_name, model_name = resolve_llm_identity(settings)
+    return LLMAgentService(
+        VectorRetriever(get_embedding_provider(settings)),
+        get_llm_provider(settings),
+        get_reranker(settings),
+        rerank_candidate_multiplier=settings.rerank_candidate_multiplier,
+        similarity_threshold=settings.guardrails_similarity_threshold,
+        max_searches=settings.llm_agent_max_searches,
+        max_context_tokens=settings.llm_agent_max_context_tokens,
+        max_history_turns=settings.max_history_turns,
+        embedding_model_name=settings.embedding_model,
+        llm_provider_name=provider_name,
+        llm_model_name=model_name,
         reranker_model_name=settings.reranker_model,
     )
 
@@ -213,4 +234,37 @@ async def chat_agentic(
         rerank=request.rerank,
         history=request.history,
     )
+    return _build_chat_response(result)
+
+
+@router.post("/chat/llm-agent", response_model=ChatResponse)
+async def chat_llm_agent(
+    request: ChatRequest, service: LLMAgentService = Depends(get_llm_agent_service)
+) -> ChatResponse:
+    """Same request/response shape as /api/chat, but the LLM drives: it picks
+    the search queries, judges the results and decides when it can answer.
+    `retrieval_query` lists the searches it chose, joined with " | ".
+
+    Unlike the other two pipelines there is no offline fallback, because
+    without a working model there is nothing to make the decisions.
+    """
+    if (action_response := await _answer_as_action(request)) is not None:
+        return action_response
+    try:
+        result = await service.answer(
+            request.question,
+            request.knowledge_base,
+            top_k=request.top_k,
+            filters=request.filters,
+            rerank=request.rerank,
+            history=request.history,
+        )
+    except ToolCallingNotSupportedError as exc:
+        raise HTTPException(
+            status_code=501,
+            detail="The configured LLM_PROVIDER can't call tools. Use anthropic, openai, gemini, qwen, ollama or "
+            "openai_compatible, or call /api/chat/agentic instead.",
+        ) from exc
+    except LLMUnavailableError as exc:
+        raise HTTPException(status_code=503, detail="The language model is unavailable. Please try again.") from exc
     return _build_chat_response(result)

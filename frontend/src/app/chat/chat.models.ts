@@ -1,4 +1,4 @@
-import { ChatAction, ChatSource } from '../rag-api.service';
+import { ChatAction, ChatMode, ChatSource } from '../rag-api.service';
 
 export type ActionState = 'pending' | 'working' | 'done' | 'cancelled' | 'failed';
 
@@ -28,8 +28,8 @@ export interface ChatMessage {
 export interface ChatSettings {
   /** Re-rank retrieved passages with the cross-encoder (better first result, a little slower). */
   rerank: boolean;
-  /** Use the agentic pipeline, which retries with broader wording when nothing matches well. */
-  agentic: boolean;
+  /** Which pipeline answers. */
+  mode: ChatMode;
 }
 
 export type SyncStatus = 'syncing' | 'ready' | 'stale' | 'error';

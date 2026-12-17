@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     guardrails_similarity_threshold: float = 0.35
     max_context_tokens: int = 1500
     agentic_max_retries: int = 2
+    # /api/chat/llm-agent: the model decides when to search, within these limits.
+    llm_agent_max_searches: int = 4
+    # Total across all of one question's searches, not per search.
+    llm_agent_max_context_tokens: int = 2400
 
     # Comma-separated. Defaults to the dev Angular console; production sets
     # this to the real frontend origin(s) via an env var, never by editing code.

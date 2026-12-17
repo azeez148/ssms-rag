@@ -1,7 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, effect, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ChatSource } from '../rag-api.service';
+import { ChatMode, ChatSource } from '../rag-api.service';
 import { ChatStore, MAX_QUESTION_LENGTH } from './chat-store.service';
 import { ChatMessage, SyncState } from './chat.models';
 import { Block, formatAnswer } from './format-answer';
@@ -44,6 +44,12 @@ export class ChatPageComponent implements OnInit, OnDestroy {
     const status = this.store.syncState()?.status;
     return status !== 'ready' && status !== 'stale';
   });
+
+  readonly modes: { id: ChatMode; title: string; detail: string }[] = [
+    { id: 'standard', title: 'Standard', detail: 'Search once, then answer' },
+    { id: 'agentic', title: 'Smart retry', detail: 'Rephrase and search again when nothing matches well' },
+    { id: 'llm-agent', title: 'AI-led search', detail: 'The AI decides what to look up and when to answer (slower)' }
+  ];
 
   readonly engineLabel = computed(() => {
     const engine = this.store.engine();

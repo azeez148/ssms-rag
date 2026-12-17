@@ -1,6 +1,7 @@
 import logging
 
 from app.generation.base import LLMProvider
+from app.generation.tools import AssistantMessage, Message, ToolSpec
 
 logger = logging.getLogger(__name__)
 
@@ -24,3 +25,10 @@ class FallbackLLMProvider(LLMProvider):
                 exc,
             )
             return await self._fallback.generate(system_prompt, user_prompt, context)
+
+    async def chat(
+        self, system_prompt: str, messages: list[Message], tools: list[ToolSpec], allow_tools: bool = True
+    ) -> AssistantMessage:
+        # No fallback: the extractive provider can't choose tools, so the
+        # caller has to know the model failed.
+        return await self._primary.chat(system_prompt, messages, tools, allow_tools)

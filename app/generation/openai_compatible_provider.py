@@ -1,8 +1,19 @@
+import json
 from functools import lru_cache
+from typing import Any
 
 import httpx
 
 from app.generation.base import LLMProvider, LLMRefusedError, fence_context
+from app.generation.tools import (
+    AssistantMessage,
+    Message,
+    ToolCall,
+    ToolResultMessage,
+    ToolSpec,
+    UserMessage,
+    openai_style_tools,
+)
 
 
 @lru_cache(maxsize=8)
@@ -67,3 +78,57 @@ class OpenAICompatibleLLMProvider(LLMProvider):
         if not text:
             raise RuntimeError(f"the model returned no text (finish_reason={choice.get('finish_reason')})")
         return text
+
+    async def chat(
+        self, system_prompt: str, messages: list[Message], tools: list[ToolSpec], allow_tools: bool = True
+    ) -> AssistantMessage:
+        headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
+        response = await self._client.post(
+            self._url,
+            headers=headers,
+            json={
+                "model": self._model,
+                "messages": [{"role": "system", "content": system_prompt}, *map(self._to_openai_message, messages)],
+                "tools": openai_style_tools(tools),
+                "tool_choice": "auto" if allow_tools else "none",
+                "max_tokens": self._max_tokens,
+                "temperature": self._temperature,
+            },
+        )
+        response.raise_for_status()
+
+        choice = response.json()["choices"][0]
+        if choice.get("finish_reason") == "content_filter":
+            raise LLMRefusedError("the model's output was blocked by a content filter")
+
+        message = choice["message"]
+        return AssistantMessage(
+            text=(message.get("content") or "").strip(),
+            tool_calls=[
+                ToolCall(
+                    id=call["id"],
+                    name=call["function"]["name"],
+                    arguments=_parse_arguments(call["function"].get("arguments")),
+                )
+                for call in message.get("tool_calls") or []
+            ],
+            raw=message,
+        )
+
+    @staticmethod
+    def _to_openai_message(message: Message) -> dict[str, Any]:
+        if isinstance(message, UserMessage):
+            return {"role": "user", "content": message.text}
+        if isinstance(message, ToolResultMessage):
+            return {"role": "tool", "tool_call_id": message.call.id, "content": message.content}
+        return message.raw or {"role": "assistant", "content": message.text}
+
+
+def _parse_arguments(raw: str | None) -> dict[str, Any]:
+    """Arguments arrive as model-written JSON, which can be malformed. Empty
+    arguments let the tool report what's missing, so the model can retry."""
+    try:
+        parsed = json.loads(raw or "{}")
+    except json.JSONDecodeError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}

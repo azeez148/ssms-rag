@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { ConversationTurn, KnowledgeBase, RagApiService } from '../rag-api.service';
+import { ChatMode, ConversationTurn, KnowledgeBase, RagApiService } from '../rag-api.service';
 import { ChatMessage, ChatSettings, MessageAction, SyncState } from './chat.models';
 
 const STORAGE_KEY = 'rag.chat.v1';
@@ -11,7 +11,8 @@ export const MAX_QUESTION_LENGTH = 1000;
 
 interface Persisted {
   selectedId: string | null;
-  settings: ChatSettings;
+  /** `agentic` is how the mode was saved before there were three of them. */
+  settings: ChatSettings & { agentic?: boolean };
   conversations: Record<string, ChatMessage[]>;
 }
 
@@ -19,6 +20,18 @@ let idCounter = 0;
 function newId(): string {
   idCounter += 1;
   return `${Date.now().toString(36)}-${idCounter}`;
+}
+
+/** The server's own explanation, when it sent a readable one. */
+function serverDetail(error: unknown): string | null {
+  return error instanceof HttpErrorResponse && typeof error.error?.detail === 'string' ? error.error.detail : null;
+}
+
+function restoreMode(settings: Persisted['settings']): ChatMode {
+  if (settings.mode === 'agentic' || settings.mode === 'llm-agent') {
+    return settings.mode;
+  }
+  return settings.mode === undefined && settings.agentic ? 'agentic' : 'standard';
 }
 
 function describeError(error: unknown, whatWasHappening: string): string {
@@ -65,7 +78,7 @@ export class ChatStore {
   readonly syncStates = signal<Record<string, SyncState>>({});
   readonly conversations = signal<Record<string, ChatMessage[]>>({});
   readonly sending = signal(false);
-  readonly settings = signal<ChatSettings>({ rerank: true, agentic: false });
+  readonly settings = signal<ChatSettings>({ rerank: true, mode: 'standard' });
 
   readonly selected = computed(() => this.knowledgeBases().find((kb) => kb.id === this.selectedId()) ?? null);
   readonly messages = computed(() => this.conversations()[this.selectedId() ?? ''] ?? []);
@@ -162,10 +175,10 @@ export class ChatStore {
     this.append(kb.id, { id: newId(), role: 'user', text, createdAt: Date.now() });
     this.sending.set(true);
 
+    const { rerank, mode } = this.settings();
     try {
-      const { rerank, agentic } = this.settings();
       const request = { knowledge_base: kb.id, question: text, rerank, history };
-      const response = await firstValueFrom(agentic ? this.api.chatAgentic(request) : this.api.chat(request));
+      const response = await firstValueFrom(this.api.chat(request, mode));
       this.append(kb.id, {
         id: newId(),
         role: 'assistant',
@@ -180,7 +193,8 @@ export class ChatStore {
       this.append(kb.id, {
         id: newId(),
         role: 'assistant',
-        text: describeError(error, 'answering that'),
+        // Only here can a 501/503 be about the model rather than the database.
+        text: (mode === 'llm-agent' && serverDetail(error)) || describeError(error, 'answering that'),
         createdAt: Date.now(),
         error: true
       });
@@ -241,8 +255,7 @@ export class ChatStore {
       const outcome = await firstValueFrom(call);
       this.updateAction(kbId, messageId, { state: outcome.status === 'done' ? 'done' : 'cancelled', result: outcome.message });
     } catch (error) {
-      const detail = error instanceof HttpErrorResponse && typeof error.error?.detail === 'string' ? error.error.detail : null;
-      this.updateAction(kbId, messageId, { state: 'failed', result: detail ?? describeError(error, 'doing that') });
+      this.updateAction(kbId, messageId, { state: 'failed', result: serverDetail(error) ?? describeError(error, 'doing that') });
     }
   }
 
@@ -340,7 +353,7 @@ export class ChatStore {
         this.selectedId.set(data.selectedId);
       }
       if (data.settings) {
-        this.settings.set({ rerank: !!data.settings.rerank, agentic: !!data.settings.agentic });
+        this.settings.set({ rerank: !!data.settings.rerank, mode: restoreMode(data.settings) });
       }
       if (data.conversations && typeof data.conversations === 'object') {
         this.conversations.set(interruptActions(data.conversations));

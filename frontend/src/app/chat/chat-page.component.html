@@ -64,13 +64,19 @@
           <small>Re-rank results so the best match comes first</small>
         </span>
       </label>
-      <label class="toggle">
-        <input type="checkbox" [checked]="store.settings().agentic" (change)="store.updateSettings({ agentic: $any($event.target).checked })" />
-        <span>
-          <strong>Smart retry</strong>
-          <small>Rephrase and search again when nothing matches well</small>
-        </span>
-      </label>
+    </div>
+
+    <div class="group" role="radiogroup" aria-labelledby="mode-heading">
+      <h2 id="mode-heading">Search mode</h2>
+      @for (mode of modes; track mode.id) {
+        <label class="toggle">
+          <input type="radio" name="mode" [checked]="store.settings().mode === mode.id" (change)="store.updateSettings({ mode: mode.id })" />
+          <span>
+            <strong>{{ mode.title }}</strong>
+            <small>{{ mode.detail }}</small>
+          </span>
+        </label>
+      }
     </div>
 
     <div class="sidebar-foot">

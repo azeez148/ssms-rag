@@ -1,9 +1,10 @@
 import { Component } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ChatSource, ConversationTurn, RagApiService } from './rag-api.service';
+import { ChatMode, ChatSource, ConversationTurn, RagApiService } from './rag-api.service';
 
 interface DisplayTurn extends ConversationTurn {
   retrievalQuery: string;
+  mode: ChatMode;
   sources: ChatSource[];
   citedSourceCount: number;
   blocked: boolean;
@@ -23,7 +24,7 @@ export class ChatPanelComponent {
   filterKey = 'category';
   filterValue = '';
   rerank = false;
-  agentic = false;
+  mode: ChatMode = 'standard';
 
   history: DisplayTurn[] = [];
   error: string | null = null;
@@ -50,6 +51,7 @@ export class ChatPanelComponent {
       .filter((turn) => !turn.blocked)
       .map((turn) => ({ question: turn.question, answer: turn.answer }));
     const question = this.question;
+    const mode = this.mode;
 
     const chatRequest = {
       knowledge_base: this.knowledgeBase,
@@ -60,13 +62,15 @@ export class ChatPanelComponent {
       history: historyForRequest
     };
 
-    (this.agentic ? this.api.chatAgentic(chatRequest) : this.api.chat(chatRequest))
+    this.api
+      .chat(chatRequest, mode)
       .subscribe({
         next: (response) => {
           this.history.push({
             question,
             answer: response.answer,
             retrievalQuery: response.retrieval_query,
+            mode,
             sources: response.sources,
             citedSourceCount: response.cited_source_count,
             blocked: response.blocked,
