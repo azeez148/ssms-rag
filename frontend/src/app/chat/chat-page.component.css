@@ -111,7 +111,7 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 .engine.offline { background: var(--warn-soft); color: var(--warn); }
 
 .toggle { display: flex; gap: 10px; align-items: flex-start; padding: 6px 2px; cursor: pointer; }
-.toggle input { margin-top: 4px; accent-color: var(--accent); width: 16px; height: 16px; }
+.toggle input { flex: none; margin-top: 4px; accent-color: var(--accent); width: 16px; height: 16px; }
 .toggle strong { display: block; font-size: 14px; }
 .toggle small { color: var(--muted); font-size: 12px; }
 

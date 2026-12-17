@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { Observable, of, throwError } from 'rxjs';
-import { ChatRequest, ChatResponse, IngestResponse, KnowledgeBase, RagApiService } from '../rag-api.service';
+import { ChatMode, ChatRequest, ChatResponse, IngestResponse, KnowledgeBase, RagApiService } from '../rag-api.service';
 import { ChatStore } from './chat-store.service';
 
 const SPORTS: KnowledgeBase = {
@@ -40,13 +40,8 @@ class FakeApi {
     this.calls.push(`ingest:${request.config_path}`);
     return this.ingest$();
   }
-  chat(request: ChatRequest) {
-    this.calls.push('chat');
-    this.chatRequests.push(request);
-    return this.chat$(request);
-  }
-  chatAgentic(request: ChatRequest) {
-    this.calls.push('chatAgentic');
+  chat(request: ChatRequest, mode: ChatMode) {
+    this.calls.push(`chat:${mode}`);
     this.chatRequests.push(request);
     return this.chat$(request);
   }
@@ -138,15 +133,28 @@ describe('ChatStore', () => {
     expect(api.chatRequests[0]).toEqual({ knowledge_base: 'sports', question: 'price?', rerank: true, history: [] });
   });
 
-  it('uses the agentic endpoint and honours the rerank setting', async () => {
+  it('uses the chosen mode and honours the rerank setting', async () => {
     const store = createStore();
     await store.start();
-    store.updateSettings({ agentic: true, rerank: false });
+    await store.send('one');
+    store.updateSettings({ mode: 'agentic', rerank: false });
+    await store.send('two');
+    store.updateSettings({ mode: 'llm-agent' });
+    await store.send('three');
+
+    expect(api.calls.filter((c) => c.startsWith('chat:'))).toEqual(['chat:standard', 'chat:agentic', 'chat:llm-agent']);
+    expect(api.chatRequests.map((r) => r.rerank)).toEqual([true, false, false]);
+  });
+
+  it('explains a model problem in AI-led mode instead of blaming the database', async () => {
+    api.chat$ = () => throwError(() => new HttpErrorResponse({ status: 503, error: { detail: 'The language model is unavailable.' } }));
+    const store = createStore();
+    await store.start();
+    store.updateSettings({ mode: 'llm-agent' });
 
     await store.send('hi');
 
-    expect(api.calls).toContain('chatAgentic');
-    expect(api.chatRequests[0].rerank).toBeFalse();
+    expect(store.messages()[1].text).toBe('The language model is unavailable.');
   });
 
   it('sends only the last three good turns as history, skipping refused and failed ones', async () => {
@@ -217,15 +225,21 @@ describe('ChatStore', () => {
   it('remembers the conversation and settings across a reload', async () => {
     const first = createStore();
     await first.start();
-    first.updateSettings({ agentic: true });
+    first.updateSettings({ mode: 'llm-agent' });
     await first.send('remember me');
 
     TestBed.resetTestingModule();
     const second = createStore();
 
-    expect(second.settings().agentic).toBeTrue();
+    expect(second.settings().mode).toBe('llm-agent');
     expect(second.selectedId()).toBe('sports');
     expect(second.messages().map((m) => m.text)).toContain('remember me');
+  });
+
+  it('keeps Smart retry on for settings saved before there were three modes', () => {
+    localStorage.setItem('rag.chat.v1', JSON.stringify({ settings: { rerank: false, agentic: true } }));
+
+    expect(createStore().settings()).toEqual({ rerank: false, mode: 'agentic' });
   });
 
   it('ignores blank questions and caps very long ones', async () => {

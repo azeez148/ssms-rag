@@ -58,6 +58,20 @@ export interface ConversationTurn {
   answer: string;
 }
 
+/**
+ * Which backend pipeline answers:
+ * - standard: one search, then answer.
+ * - agentic: fixed rules that retry with broader wording when nothing matches well.
+ * - llm-agent: the model picks the searches and decides when it can answer.
+ */
+export type ChatMode = 'standard' | 'agentic' | 'llm-agent';
+
+const CHAT_PATHS: Record<ChatMode, string> = {
+  standard: '/api/chat',
+  agentic: '/api/chat/agentic',
+  'llm-agent': '/api/chat/llm-agent'
+};
+
 export interface ChatRequest {
   knowledge_base: string;
   question: string;
@@ -141,12 +155,8 @@ export class RagApiService {
     return this.http.post<SearchResponse>(`${this.baseUrl}/api/search`, request);
   }
 
-  chat(request: ChatRequest): Observable<ChatResponse> {
-    return this.http.post<ChatResponse>(`${this.baseUrl}/api/chat`, request);
-  }
-
-  chatAgentic(request: ChatRequest): Observable<ChatResponse> {
-    return this.http.post<ChatResponse>(`${this.baseUrl}/api/chat/agentic`, request);
+  chat(request: ChatRequest, mode: ChatMode = 'standard'): Observable<ChatResponse> {
+    return this.http.post<ChatResponse>(`${this.baseUrl}${CHAT_PATHS[mode]}`, request);
   }
 
   confirmAction(id: string): Observable<ActionOutcome> {

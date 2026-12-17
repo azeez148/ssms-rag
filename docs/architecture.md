@@ -84,11 +84,14 @@ Schema is managed by Alembic (`alembic/versions/`), run automatically at contain
 7. **Free, local models by default** (MiniLM embeddings, MS-MARCO cross-encoder, stub LLM) so the whole system
    is testable offline at zero cost.
 
-## Two chat pipelines
+## Three chat pipelines
 
 - `POST /api/chat` — straight line: retrieve once; weak → "insufficient information".
 - `POST /api/chat/agentic` — LangGraph state machine that can rewrite the query with broader terms and
   retry (bounded by `AGENTIC_MAX_RETRIES`, default 2) before giving up. Same components, same `ChatResult`.
+- `POST /api/chat/llm-agent` — the LLM decides: it gets a `search_knowledge_base` tool and chooses the queries,
+  how many searches to run (bounded by `LLM_AGENT_MAX_SEARCHES`, default 4) and when to answer. Code still
+  enforces the guardrails, the knowledge base and the limits. Needs a provider with tool calling (501 otherwise).
 
 ## Deployment shape
 
